@@ -54,6 +54,7 @@ CKernel::CKernel(void): m_Settings(m_Options),
 			m_Reboot(false),
 			m_KeyDecoder(),
 			m_nLastDropped(0),
+			m_nLastProgramDropped(0),
 			m_Selector(m_Settings.FirstProgramNumber,
 				   CProgramSelector::DefaultTimeoutMs,
 				   0, m_Settings.FirstBankNumber),
@@ -115,6 +116,11 @@ TShutdownMode CKernel::Run(void)
 		while (m_KeyQueue.Pop(Event))
 			HandleKey(Event);
 
+		// Program changes reported by the MIDI device
+		TProgramEvent ProgramEvent;
+		while (m_ProgramQueue.Pop(ProgramEvent))
+			HandleProgramChange(ProgramEvent);
+
 		// Commit a half-typed number once the idle timeout expires, unless
 		// in settings mode (then nothing is sent).
 		if (!m_SettingsMode.Active())
@@ -129,6 +135,12 @@ TShutdownMode CKernel::Run(void)
 		if (nDropped != m_nLastDropped) {
 			LOGWARN("Key queue overflow, %u events dropped in total", nDropped);
 			m_nLastDropped = nDropped;
+		}
+
+		unsigned nProgramDropped = m_ProgramQueue.Dropped();
+		if (nProgramDropped != m_nLastProgramDropped) {
+			LOGWARN("Program change queue overflow, %u events dropped in total", nProgramDropped);
+			m_nLastProgramDropped = nProgramDropped;
 		}
 
 		m_Timer.MsDelay(1);
@@ -163,8 +175,10 @@ void CKernel::AttachKeyboard(void)
 
 // Look for a USB MIDI device. Circle registers each one as "umidi1",
 // "umidi2", ... (numbers are recycled), and we use the first one present.
-// Only output is needed, so no packet handler is registered: any incoming
-// MIDI data is read by the driver and discarded.
+// Besides sending, we listen for program changes from the device, so that
+// +/- and the bank lock continue from the preset it has been changed to
+// (see HandleProgramChange()). All other incoming MIDI data is read by the
+// driver and ignored.
 void CKernel::AttachMIDI(void)
 {
 	for (unsigned i = 1; i <= MaxMIDIDevices; i++) {
@@ -179,6 +193,7 @@ void CKernel::AttachMIDI(void)
 		LOGNOTE("MIDI device %s connected", (const char *) Name);
 
 		pMIDI->RegisterRemovedHandler(MIDIRemovedHandler, this);
+		pMIDI->RegisterPacketHandler(MIDIPacketHandler, this);
 		m_pMIDI = pMIDI;
 		return;
 	}
@@ -223,6 +238,40 @@ void CKernel::KeyStatusHandlerRaw(unsigned char ucModifiers, const unsigned char
 		[pThis, ucModifiers](unsigned char ucKey, bool bShift) {
 			pThis->m_KeyQueue.Push(TKeyEvent{ucKey, ucModifiers, bShift});
 		});
+}
+
+// May be called in interrupt context. Only parse, enqueue and return.
+// The channel is not checked here (the setting is for the main loop to
+// read, see HandleProgramChange()), and nothing is logged.
+void CKernel::MIDIPacketHandler(unsigned nCable, u8 *pPacket, unsigned nLength,
+				unsigned nDevice, void *pParam)
+{
+	CKernel *pThis = static_cast<CKernel *>(pParam);
+	assert(pThis != 0);
+
+	CMidiInput::TProgramChange Change;
+	if (!CMidiInput::ParseProgramChange(pPacket, nLength, Change))
+		return;
+
+	pThis->m_ProgramQueue.Push(TProgramEvent{Change.ucChannel, Change.ucProgram});
+}
+
+// Main-loop context: the device says it is now on this program. Only
+// messages on the channel we send on count. Nothing is sent in reply: the
+// selector just takes the new number as the one to continue from.
+void CKernel::HandleProgramChange(const TProgramEvent &Event)
+{
+	if (Event.ucChannel != (m_Settings.MidiChannel & 0x0F)) {
+		LOGDBG("Program change %u on channel %u ignored (using channel %u)",
+		       (unsigned) Event.ucProgram, (unsigned) Event.ucChannel + 1,
+		       m_Settings.MidiChannelNumber());
+		return;
+	}
+
+	m_Selector.ProgramReceived(Event.ucProgram);
+	LOGNOTE("Program change received: channel %u program %u (shown as %d)",
+		(unsigned) Event.ucChannel + 1, (unsigned) Event.ucProgram,
+		(int) Event.ucProgram + m_Settings.FirstProgramNumber);
 }
 
 // Main-loop context: safe to log, block briefly, send MIDI, etc.

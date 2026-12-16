@@ -411,6 +411,117 @@ int main(void)
 		CHECK(Sel.LastProgram() == 43);
 	}
 
+	// ---- ProgramReceived: the device changed program by itself
+
+	{
+		// +/- continue from the received program
+		CProgramSelector Sel;
+		CHECK(IsProgram(Type(Sel, "42"), 42));
+		Sel.ProgramReceived(40);
+		CHECK(Sel.LastProgram() == 40);
+		CHECK(IsProgram(Press(Sel, KEYPAD_PLUS), 41));
+		Sel.ProgramReceived(40);
+		CHECK(IsProgram(Press(Sel, KEYPAD_MINUS), 39));
+
+		// Also before anything has been sent, and at the ends
+		CProgramSelector Fresh;
+		Fresh.ProgramReceived(127);
+		CHECK(IsProgram(Press(Fresh, KEYPAD_PLUS), 127));	// clamped
+		Fresh.ProgramReceived(0);
+		CHECK(IsProgram(Press(Fresh, KEYPAD_MINUS), 0));
+		Fresh.ProgramReceived(99);
+		CHECK(IsProgram(Press(Fresh, KEYPAD_MINUS), 98));
+
+		// An out of range value can't corrupt the state
+		Fresh.ProgramReceived(200);
+		CHECK(Fresh.LastProgram() == 127);
+		Fresh.ProgramReceived(-5);
+		CHECK(Fresh.LastProgram() == 0);
+	}
+
+	{
+		// Bank lock: the units digit replaces that of the received program
+		CProgramSelector Sel;
+		CHECK(IsProgram(Type(Sel, "36"), 36));
+		Press(Sel, KEYPAD_NUMLOCK);
+		Sel.ProgramReceived(71);
+		CHECK(Sel.BankLock());
+		CHECK(IsProgram(Press(Sel, KEYPAD_4), 74));
+		CHECK(IsProgram(Press(Sel, KEYPAD_PLUS), 75));
+
+		// 1-based numbering: units of the number the user sees
+		CProgramSelector Sel1(1);
+		Press(Sel1, KEYPAD_NUMLOCK);
+		Sel1.ProgramReceived(59);		// shown as 60
+		CHECK(IsProgram(Press(Sel1, KEYPAD_3), 62));	// 63 shown
+		Sel1.ProgramReceived(9);		// shown as 10
+		CHECK(IsProgram(Press(Sel1, KEYPAD_1), 10));	// 11 shown
+
+		// A digit that would be out of range is still ignored
+		Sel.ProgramReceived(125);
+		CHECK(Press(Sel, KEYPAD_8).IsNone());
+		CHECK(Sel.LastProgram() == 125);
+	}
+
+	{
+		// A half-typed number is left alone, and wins when it completes
+		CProgramSelector Sel;
+		Type(Sel, "12");
+		Sel.ProgramReceived(40);
+		CHECK(Sel.EntryDigits() == 2 && Sel.EntryNumber() == 12);
+		CHECK(Sel.LastProgram() == 40);
+		CHECK(IsProgram(Press(Sel, KEYPAD_ENTER), 12));
+		CHECK(Sel.LastProgram() == 12);
+
+		// ... also when it is committed by the timeout
+		Type(Sel, "5");
+		unsigned nTyped = g_nNow;
+		Sel.ProgramReceived(70);
+		CHECK(Sel.Tick(nTyped + 1499).IsNone());
+		CHECK(IsProgram(Sel.Tick(nTyped + 1500), 5));
+
+		// The idle timeout is not restarted by the received program
+		Type(Sel, "6");
+		nTyped = g_nNow;
+		Sel.ProgramReceived(80);
+		CHECK(Sel.Tick(nTyped + 1000).IsNone());
+		Sel.ProgramReceived(81);
+		CHECK(IsProgram(Sel.Tick(nTyped + 1500), 6));
+
+		// + still discards the entry, and steps from the received one
+		Type(Sel, "9");
+		Sel.ProgramReceived(40);
+		CHECK(IsProgram(Press(Sel, KEYPAD_PLUS), 41));
+		CHECK(Sel.EntryDigits() == 0);
+	}
+
+	{
+		// A pending bank select is left alone and still takes its digit
+		CProgramSelector Sel;
+		Press(Sel, KEYPAD_SLASH);
+		Sel.ProgramReceived(33);
+		CHECK(Sel.BankSelectPending());
+		CHECK(IsBank(Press(Sel, KEYPAD_2), 2));
+		CHECK(Sel.LastProgram() == 33);		// the bank didn't touch it
+		CHECK(IsProgram(Press(Sel, KEYPAD_PLUS), 34));
+
+		// Its timeout is not restarted either
+		Press(Sel, KEYPAD_SLASH);
+		unsigned nArmed = g_nNow;
+		Sel.ProgramReceived(50);
+		CHECK(Sel.Tick(nArmed + 1500).IsNone() && !Sel.BankSelectPending());
+	}
+
+	{
+		// Receiving a program never produces an action, whatever the state
+		CProgramSelector Sel;
+		Sel.ProgramReceived(10);
+		Press(Sel, KEYPAD_NUMLOCK);
+		Sel.ProgramReceived(11);
+		CHECK(Sel.Tick(g_nNow + 100000).IsNone());
+		CHECK(Sel.BankLock() && Sel.EntryDigits() == 0);
+	}
+
 	// ---- invariants over a long pseudo-random key stream
 
 	for (int nFirstNumber = 0; nFirstNumber <= 1; nFirstNumber++)
@@ -436,8 +547,10 @@ int main(void)
 			unsigned nRand = nSeed >> 8;
 			nNow += nRand % 400;
 
-			TAction A;
-			if (nRand % 5 == 0)
+			TAction A = {TAction::ActNone, 0};
+			if (nRand % 11 == 0)
+				Sel.ProgramReceived((int) ((nRand >> 6) % 160) - 16);	// also out of range
+			else if (nRand % 5 == 0)
 				A = Sel.Tick(nNow);
 			else
 				A = Sel.KeyPressed(Keys[(nRand >> 4) % nKeys], nNow);

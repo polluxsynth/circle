@@ -38,6 +38,7 @@
 
 #include "spscqueue.h"
 #include "progselect.h"
+#include "midiin.h"
 #include "keyreports.h"
 #include "settings.h"
 #include "settingsstorage.h"
@@ -50,6 +51,14 @@ struct TKeyEvent
 	unsigned char ucKey;		// raw USB HID usage code
 	unsigned char ucModifiers;	// modifier bits at the time of the press
 	bool bShift;			// * was already held down when the key went down
+};
+
+// A program change received from the MIDI device, queued from the USB
+// interrupt path for the main loop
+struct TProgramEvent
+{
+	unsigned char ucChannel;	// 0..15, as on the wire
+	unsigned char ucProgram;	// 0..127, as on the wire
 };
 
 enum TShutdownMode
@@ -102,6 +111,11 @@ private:
 	CSpscQueue<TKeyEvent, 32> m_KeyQueue;
 	unsigned m_nLastDropped;
 
+	// Program changes received from the MIDI device: produced in the USB
+	// callback, consumed in Run().
+	CSpscQueue<TProgramEvent, 16> m_ProgramQueue;
+	unsigned m_nLastProgramDropped;
+
 	// Turns key presses into program numbers; remembers the last one.
 	// Only used from the main loop.
 	CProgramSelector m_Selector;
@@ -131,6 +145,7 @@ private:
 	void AttachMIDI(void);
 	void HandleKey(const TKeyEvent &Event);
 	void DoAction(const CProgramSelector::TAction &Action);
+	void HandleProgramChange(const TProgramEvent &Event);
 	void SendMIDI(const u8 *pMessage, unsigned nLength);
 	void SendProgramChange(unsigned nProgram);
 	void SendBankSelect(unsigned nBank);
@@ -147,6 +162,9 @@ private:
 	static void KeyStatusHandlerRaw(unsigned char ucModifiers, const unsigned char RawKeys[6], void *pContext);
 	static void DeviceRemovedHandler(CDevice *pDevice, void *pContext);
 	static void MIDIRemovedHandler(CDevice *pDevice, void *pContext);
+	// Runs in interrupt context, like KeyStatusHandlerRaw()
+	static void MIDIPacketHandler(unsigned nCable, u8 *pPacket, unsigned nLength,
+				      unsigned nDevice, void *pParam);
 };
 
 #endif

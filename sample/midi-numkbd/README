@@ -18,6 +18,15 @@ Converts entries done on the keypad to MIDI program change.
 - Pressing + or - increments or decrements the current patch number,
   respectively, and sends a new program change message.
   - The NumLock hold on tens and hundreds is not honored by + and -.
+- If the connected MIDI device sends a program change (on the MIDI
+  channel in use), it becomes the current program number: the next
+  + or -, or digit while NumLock is holding the tens and hundreds,
+  continues from it. Nothing is sent back.
+  - A number being typed, or a pending bank prefix, is not
+    affected by it: what you are typing is still sent when it is
+    complete.
+  - Program changes on other channels are ignored, as is bank
+    select.
 - / is a bank prefix, press / and a bank number to send
   a MIDI bank change (default CC 32) (no Enter needed).
 - MIDI channel can be set by holding * and pressing 1,

@@ -35,6 +35,13 @@
 // bank (wire value) to send, or nothing. The last program sent is remembered, and
 // is the starting point for +/-. Bank selects don't change it.
 //
+// A program change received from the connected device is reported with
+// ProgramReceived(). It replaces the remembered program, so that +/- and the
+// bank lock units digit continue from what the device is now on. It sends
+// nothing back, and leaves a half-typed number, a pending bank select and the
+// bank lock alone: what the user is typing right now still wins, and is sent
+// when it completes.
+//
 #ifndef _progselect_h
 #define _progselect_h
 
@@ -140,6 +147,16 @@ public:
 		}
 
 		return None();
+	}
+
+	// The device reported that it changed to nProgram (a wire value,
+	// 0..127). It becomes the program that +/- and the bank lock start from.
+	// Never produces anything to send (that would echo it back), and does
+	// not disturb a half-typed number or a pending bank select; the idle
+	// timeout is not restarted either.
+	void ProgramReceived(int nProgram)
+	{
+		m_nLastProgram = Clamp(nProgram);
 	}
 
 	// Discards a half-typed number and a pending bank select without

@@ -39,6 +39,9 @@ progselect_test: progselect_test.cpp progselect.h rawkeys.h
 keyreports_test: keyreports_test.cpp keyreports.h rawkeys.h
 	$(HOSTCXX) $(HOSTCXXFLAGS) $< -o $@
 
+midiin_test: midiin_test.cpp midiin.h
+	$(HOSTCXX) $(HOSTCXXFLAGS) $< -o $@
+
 blinkseq_test: blinkseq_test.cpp blinkseq.h
 	$(HOSTCXX) $(HOSTCXXFLAGS) $< -o $@
 
@@ -48,12 +51,13 @@ nkstore: nkstore.cpp settingsstore.h
 	$(HOSTCXX) -std=c++17 -Wall -O2 $< -o $@
 
 .PHONY: test testclean
-test: settingsmode_test settingsstore_test progselect_test keyreports_test blinkseq_test
+test: settingsmode_test settingsstore_test progselect_test keyreports_test blinkseq_test midiin_test
 	./settingsmode_test
 	./settingsstore_test
 	./progselect_test
 	./keyreports_test
 	./blinkseq_test
+	./midiin_test
 
 testclean:
-	rm -f settingsmode_test settingsstore_test progselect_test keyreports_test blinkseq_test nkstore
+	rm -f settingsmode_test settingsstore_test progselect_test keyreports_test blinkseq_test midiin_test nkstore
