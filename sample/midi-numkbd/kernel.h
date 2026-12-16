@@ -20,6 +20,11 @@
 #ifndef _kernel_h
 #define _kernel_h
 
+// Uncomment to log every incoming MIDI packet (apart from real-time
+// messages such as clock) with its raw bytes, to see what the device really
+// sends. For troubleshooting only.
+//#define MIDI_RX_DEBUG
+
 #include <circle/actled.h>
 #include <circle/types.h>
 
@@ -60,6 +65,16 @@ struct TProgramEvent
 	unsigned char ucChannel;	// 0..15, as on the wire
 	unsigned char ucProgram;	// 0..127, as on the wire
 };
+
+#ifdef MIDI_RX_DEBUG
+// A raw incoming MIDI message, queued for logging from the main loop
+struct TMidiRxDebug
+{
+	unsigned char ucCable;
+	unsigned char ucLength;
+	unsigned char Data[3];
+};
+#endif
 
 enum TShutdownMode
 {
@@ -115,6 +130,9 @@ private:
 	// callback, consumed in Run().
 	CSpscQueue<TProgramEvent, 16> m_ProgramQueue;
 	unsigned m_nLastProgramDropped;
+#ifdef MIDI_RX_DEBUG
+	CSpscQueue<TMidiRxDebug, 32> m_RxDebugQueue;
+#endif
 
 	// Turns key presses into program numbers; remembers the last one.
 	// Only used from the main loop.

@@ -121,6 +121,15 @@ TShutdownMode CKernel::Run(void)
 		while (m_ProgramQueue.Pop(ProgramEvent))
 			HandleProgramChange(ProgramEvent);
 
+#ifdef MIDI_RX_DEBUG
+		TMidiRxDebug RxDebug;
+		while (m_RxDebugQueue.Pop(RxDebug))
+			LOGNOTE("MIDI in: cable %u, %u byte(s): %02X %02X %02X",
+				(unsigned) RxDebug.ucCable, (unsigned) RxDebug.ucLength,
+				(unsigned) RxDebug.Data[0], (unsigned) RxDebug.Data[1],
+				(unsigned) RxDebug.Data[2]);
+#endif
+
 		// Commit a half-typed number once the idle timeout expires, unless
 		// in settings mode (then nothing is sent).
 		if (!m_SettingsMode.Active())
@@ -249,6 +258,17 @@ void CKernel::MIDIPacketHandler(unsigned nCable, u8 *pPacket, unsigned nLength,
 	CKernel *pThis = static_cast<CKernel *>(pParam);
 	assert(pThis != 0);
 
+#ifdef MIDI_RX_DEBUG
+	if (nLength > 0 && pPacket[0] < 0xF8) {
+		TMidiRxDebug Debug = {};
+		Debug.ucCable = nCable;
+		Debug.ucLength = nLength > 3 ? 3 : nLength;
+		for (unsigned i = 0; i < Debug.ucLength; i++)
+			Debug.Data[i] = pPacket[i];
+		pThis->m_RxDebugQueue.Push(Debug);
+	}
+#endif
+
 	CMidiInput::TProgramChange Change;
 	if (!CMidiInput::ParseProgramChange(pPacket, nLength, Change))
 		return;
@@ -262,7 +282,7 @@ void CKernel::MIDIPacketHandler(unsigned nCable, u8 *pPacket, unsigned nLength,
 void CKernel::HandleProgramChange(const TProgramEvent &Event)
 {
 	if (Event.ucChannel != (m_Settings.MidiChannel & 0x0F)) {
-		LOGDBG("Program change %u on channel %u ignored (using channel %u)",
+		LOGNOTE("Program change %u on channel %u ignored (using channel %u)",
 		       (unsigned) Event.ucProgram, (unsigned) Event.ucChannel + 1,
 		       m_Settings.MidiChannelNumber());
 		return;
