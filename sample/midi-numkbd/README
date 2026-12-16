@@ -40,3 +40,14 @@ Converts entries done on the keypad to MIDI program change.
   cmdline.txt, and setting the midi_channel property.
 - The default MIDI bank change CC is 32, but it can be changed
   in cmdline.txt, by setting the bank_cc property.
+
+Development
+
+- Flash sample/38-bootloader/kernel.img to the SD card (on a PC),
+  replacing the kernel.img already present.
+- Boot the RPi using the SD card.
+- Type 'make upload' to upload to the default address (192.168.0.43 using tftp.
+- The project's kernel.img will be written to RAM and booted from there
+
+When done, flash the project's own kernel.img to the SD card (on a PC),
+and use it to boot the RPi.
